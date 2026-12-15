@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+  <ItemGroup><Compile Include="../src/VoicePreferences.cs" Link="VoicePreferences.cs" /><Compile Include="../src/Planner.cs" Link="Planner.cs" /><Compile Include="../src/LocalNotes.cs" Link="LocalNotes.cs" /></ItemGroup>
+</Project>

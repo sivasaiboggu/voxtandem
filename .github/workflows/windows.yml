@@ -1,0 +1,28 @@
+name: Verify Windows
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/Sayline.Tests.csproj
+      - name: Build VoxTandem
+        shell: cmd
+        run: Build-VoxTandem.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxTandem-Windows
+          path: |
+            out/VoxTandem.exe
+            README.md
+            LICENSE
