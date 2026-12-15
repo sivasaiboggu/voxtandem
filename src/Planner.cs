@@ -4,13 +4,16 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Sayline {
-  public enum Kind { Calculator, Notepad, Clock, Display, Sound, Bluetooth, Wifi, Notifications, TextSize, Notes, SaveNote, SaveDraft, OpenDraft, SaveCalendar, ShowHelp }
+  public enum Kind { OpenGame, MoveGame, Calculator, Notepad, Clock, Display, Sound, Bluetooth, Wifi, Notifications, TextSize, Notes, SaveNote, SaveDraft, OpenDraft, SaveCalendar, Calculate, ShowHelp }
   public sealed class Step {
-    public readonly Kind Kind; public readonly string Detail; public readonly DateTime Date;
+    public readonly Kind Kind; public readonly string Detail; public readonly DateTime Date; public CalculatorPlan Calculation {get;private set;}
     public Step(Kind kind,string detail) : this(kind,detail,DateTime.MinValue) {}
     public Step(Kind kind,string detail,DateTime date) {Kind=kind; Detail=detail; Date=date;}
+    public Step(CalculatorPlan plan):this(Kind.Calculate,plan.Expression){Calculation=plan;}
     public string Label {get {
       switch(Kind) {
+        case Kind.OpenGame:return "Open VoxTandem 2048 in your browser";
+        case Kind.MoveGame:return "Move "+Detail+" in VoxTandem 2048";
         case Kind.Calculator:return "Open Calculator"; case Kind.Notepad:return "Open Notepad";
         case Kind.Clock:return "Open Clock"; case Kind.Display:return "Open Display settings";
         case Kind.Sound:return "Open Sound settings"; case Kind.Bluetooth:return "Open Bluetooth settings";
@@ -18,6 +21,7 @@ namespace Sayline {
         case Kind.TextSize:return "Open text size settings"; case Kind.Notes:return "Open Sayline notes folder"; case Kind.SaveNote:return "Save a private note";
         case Kind.SaveDraft:return "Save a local draft"; case Kind.OpenDraft:return "Open the new draft in Notepad";
         case Kind.SaveCalendar:return "Export a local calendar entry";
+        case Kind.Calculate:return "Operate Microsoft Calculator";
         default:return "Show available commands";
       }
     }}
@@ -39,6 +43,8 @@ namespace Sayline {
       var steps=new List<Step>(); string value=(input??"").Trim();
       if(value.Length==0 || value.Length>1200) throw new FormatException("Enter a request of 1–1,200 characters.");
       if(value.IndexOfAny(new[]{'\r','\n','\0'})>=0) throw new FormatException("Use a single line for each request.");
+      var calc=Regex.Match(value,@"^(?:please +)?calculate +in +(?:Microsoft +)?Calculator(?: *: *| +)(.+)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+      if(calc.Success){steps.Add(new Step(CalculatorPlan.Parse(calc.Groups[1].Value)));return steps;}
       var calendar=Regex.Match(value,@"^(?:please +)?(?:(?:create|schedule|add|export) +)?(?:(?:an|a) +)?(?:calendar +)?event +(.{1,90}?) +on +(\d{4}-\d{2}-\d{2})[.!]?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
       if(calendar.Success) {
         DateTime date;
@@ -62,6 +68,11 @@ namespace Sayline {
       if(Regex.IsMatch(value,@"^(?:help|what can you do|show me (?:the )?commands)[?.!]*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)) {
         steps.Add(new Step(Kind.ShowHelp,""));return steps;
       }
+      if(Regex.IsMatch(value,@"^(?:open|start|play) (?:voxtandem )?2048(?: in (?:the |my )?browser)?[.!?]*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)){
+        steps.Add(new Step(Kind.OpenGame,""));return steps;
+      }
+      var game=Regex.Match(value,@"^move (up|down|left|right) in (?:voxtandem )?2048[.!?]*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+      if(game.Success){steps.Add(new Step(Kind.MoveGame,game.Groups[1].Value.ToLowerInvariant()));return steps;}
       var pieces=Regex.Split(value,@"\s*(?:;\s*|,\s+then\s+|\s+and then\s+|\s+then\s+|\s+and\s+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
       if(pieces.Length>4) throw new FormatException("Use at most four actions in a request.");
       foreach(string piece in pieces) {

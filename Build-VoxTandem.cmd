@@ -8,5 +8,5 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist out mkdir out
-"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /win32manifest:src\Sayline.manifest /win32icon:src\Sayline.ico /out:out\VoxTandem.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Speech.dll src\Planner.cs src\LocalNotes.cs src\Desktop.cs src\AssemblyInfo.cs src\LocalSpeech.cs src\VoiceWave.cs src\VoiceBar.cs src\VoiceSettings.cs src\VoicePreferences.cs
+"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /win32manifest:src\Sayline.manifest /win32icon:src\Sayline.ico /out:out\VoxTandem.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Speech.dll /reference:UIAutomationClient.dll /reference:UIAutomationTypes.dll /reference:WindowsBase.dll src\BrowserGame.cs src\Planner.cs src\LocalNotes.cs src\Desktop.cs src\AssemblyInfo.cs src\LocalSpeech.cs src\VoiceWave.cs src\VoiceBar.cs src\VoiceSettings.cs src\VoicePreferences.cs src\CalculatorPlan.cs src\CalculatorSurface.cs
 exit /b %ERRORLEVEL%

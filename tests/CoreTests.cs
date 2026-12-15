@@ -1,13 +1,27 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using System.Threading;
 using Sayline;
 
 public static class CoreTests {
   static int count;
   static void Check(bool condition,string name){if(!condition)throw new Exception("FAIL: "+name); count++; Console.WriteLine("PASS "+name);}
   static bool Throws<T>(Action f) where T:Exception {try{f();return false;}catch(T){return true;}}
+  sealed class TestCalculator : ICalculatorSurface {
+    public readonly List<string> Presses=new List<string>();
+    public string ShownExpression="12 + 7 =", ShownResult="Display is 19";
+    public int Checks; public int FailAt;
+    public void Check(CancellationToken stop){stop.ThrowIfCancellationRequested();if(++Checks==FailAt)throw new InvalidOperationException("focus lost");}
+    public void Invoke(string id,CancellationToken stop){stop.ThrowIfCancellationRequested();Presses.Add(id);}
+    public string Expression(CancellationToken stop){stop.ThrowIfCancellationRequested();return ShownExpression;}
+    public string Result(CancellationToken stop){stop.ThrowIfCancellationRequested();return ShownResult;}
+  }
   public static void Main(){
+    Check(Planner.Parse("Open 2048 in the browser")[0].Kind==Kind.OpenGame,"spoken browser demo launch");
+    Check(Planner.Parse("Move right in 2048")[0].Detail=="right","spoken 2048 move");
+    GameSmoke.Run();
+
     Check(Planner.Parse("Please open the Calculator.")[0].Kind==Kind.Calculator,"case and natural prefix");
     Check(Planner.Parse("Could you bring up Wi Fi settings?")[0].Kind==Kind.Wifi,"voice phrasing and Wi-Fi alias");
     Check(Planner.Parse("open calculator and notepad").Count==2,"conjunction from speech");
@@ -34,6 +48,22 @@ public static class CoreTests {
       Directory.CreateDirectory(sayline); Check(VoicePreferences.ResolveNotes(prefsRoot)==sayline,"Sayline notes are reused without migration");
       Directory.CreateDirectory(vox); Check(VoicePreferences.ResolveNotes(prefsRoot)==vox,"existing VoxTandem notes take priority");
     }finally{if(Directory.Exists(prefsRoot))Directory.Delete(prefsRoot,true);}
+    var calculation=Planner.Parse("Calculate in Calculator: 12 plus 7");
+    var cp=calculation[0].Calculation;
+    Check(calculation.Count==1 && calculation[0].Kind==Kind.Calculate && cp.Expression=="12 + 7","spoken arithmetic goes only into explicit Calculator step");
+    Check(Throws<FormatException>(()=>Planner.Parse("Calculate in Calculator: 12 + 7 then open Notepad")),"mixed app workflow rejected");
+    Check(Throws<FormatException>(()=>CalculatorPlan.Parse("2 / 0")) && Throws<FormatException>(()=>CalculatorPlan.Parse("2 / 3")),"invalid or fractional division rejected");
+    var fake=new TestCalculator();
+    Check(CalculatorWorkflow.Run(cp,fake,CancellationToken.None,null)=="19" && String.Join(",",fake.Presses)=="clearButton,num1Button,num2Button,plusButton,num7Button,equalButton","closed loop invokes only known sequence and returns validated readback");
+    Check(cp.MatchesExpression("12 + 7=") && !cp.MatchesExpression("1.2 + 7 =") && cp.MatchesResult("Display is 19") && !cp.MatchesResult("Display is 1.9"),"expression and result cannot be silently rounded or invented");
+    fake=new TestCalculator{ShownExpression="8 + 11 ="};
+    Check(Throws<InvalidOperationException>(()=>CalculatorWorkflow.Run(cp,fake,CancellationToken.None,null)),"matching value with wrong observed expression rejected");
+    fake=new TestCalculator{FailAt=3};
+    Check(Throws<InvalidOperationException>(()=>CalculatorWorkflow.Run(cp,fake,CancellationToken.None,null)) && fake.Presses.Count==2,"focus loss forbids the next button");
+    using(var cancelCalc=new CancellationTokenSource()){
+      fake=new TestCalculator();
+      Check(Throws<OperationCanceledException>(()=>CalculatorWorkflow.Run(cp,fake,cancelCalc.Token,(i,count)=>{if(i==1)cancelCalc.Cancel();})) && fake.Presses.Count==1,"Stop prevents subsequent button invocations");
+    }
     var calendar=Planner.Parse("Create calendar event Design, review; stage one on 2027-01-31");
     Check(calendar.Count==1 && calendar[0].Kind==Kind.SaveCalendar && calendar[0].Date==new DateTime(2027,1,31),"calendar plans a local date-only export and keeps literal title");
     Check(Throws<FormatException>(()=>Planner.Parse("event Design review on 2027-02-29")),"invalid calendar day rejected");

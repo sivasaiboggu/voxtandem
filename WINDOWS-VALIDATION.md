@@ -10,6 +10,8 @@ Use a normal Windows 11 desktop session. The hosted build environment can compil
 | Request a calendar file | The full review shows the all-day date and title. An approved file can be inspected before importing it. No calendar account event, invite, or message is created. |
 | Cancel speech or deny microphone permission | Listening ends without taking an action. Typed input and direct approval remain available. |
 | Readback followed by silence or unrelated speech | No approval is inferred from silence, the assistant's own readback, or a partial phrase. |
+| Open 2048, then approve a move | The real browser tab updates the local board; other tabs are untouched. After closing VoxTandem the tab reports a disconnect. |
+| Approve a Calculator calculation | On a supported Windows Calculator version and Standard mode, verify the expression appears and VoxTandem reports only the observed answer. Switch focus mid-run and verify no subsequent buttons are pressed. |
 | Use Windows scaling at 125% and a second monitor | Verify the compact bar and expanded review are readable, reachable, and do not steal focus during app handoff. |
 
 Android is deliberately out of scope for this iteration.

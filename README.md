@@ -1,6 +1,6 @@
 # VoxTandem for Windows
 
-A native Windows command bar inspired by the quick talk, visible preview, and interrupt interaction in [Freefall](https://github.com/walidboulanouar/freefall). VoxTandem is an original, bounded implementation. It does not capture or interpret the screen, click or type into other apps, or run arbitrary commands.
+A local voice-first assistant for Windows, inspired by OpenDive and Freefall. It has a floating status bar, visible approvals, and two bounded interactive workflows: its own browser-based 2048 game and Microsoft Calculator. No desktop capture, arbitrary clicking, account, or model API.
 
 ## Launch
 
@@ -13,7 +13,9 @@ Extract the ZIP and open **out/VoxTandem.exe** on Windows 10/11 with .NET Framew
 
 | Example | Real local action |
 | --- | --- |
-| Open Calculator then Notepad | Two explicitly approved app launches |
+| Open 2048 in the browser | Opens a real local browser tab with VoxTandem’s own 2048 game. It is not the third-party game shown in the reference clip. |
+| Move left in 2048 | Updates the live board after approval. Try right, up, or down as well. |
+| Calculate in Calculator: 12 + 7 | Tries the fixed Microsoft Calculator controls after approval and reports only an observed and validated result. Requires Calculator in Standard mode. |
 | Open Wi-Fi settings | Opens the Windows settings page without changing a setting |
 | Save a note: Call at 3 pm | Writes a new text file, never replaces an existing note |
 | Draft in Notepad: Thank you for the update | First approval saves a new local file; second opens that file only in Notepad |
@@ -30,10 +32,12 @@ Open **Voice settings** in the main window. Select an installed Windows speech-s
 ## Development
 
 - `dotnet run --project tests/Sayline.Tests.csproj` runs core tests on .NET 8 or compatible SDK.
-- The 47 core checks cover calendar parsing, preview isolation and standards-compatible date export, planning, strict voice confirmation syntax, approve-once/stop, no shell actions, one-step-at-a-time draft dispatch, and note persistence/undo. They do not exercise real Windows launches, microphone, or recognition.
+- 64 checks cover planning, approvals and Stop, local writes, a real loopback browser endpoint and board moves, and a mocked Calculator UI Automation surface. Windows Calculator UI Automation, microphone and the floating bar still need testing on a Windows device.
 
 ## Open source
 
 VoxTandem is an independent implementation, formerly shown as Sayline. The Windows source in this repository is released under [MIT](LICENSE). It does not use Freefall or OpenAI source code. No Android source or earlier private project history is included.
 
 Run the [device checklist](WINDOWS-VALIDATION.md) to verify the overlay, voice, and Notepad behavior on Windows.
+
+See the [reference review](REFERENCE-REVIEW.md) for what is implemented and why it is not Skydive parity. Closing VoxTandem disconnects the 2048 tab. Nothing touches other browser tabs.

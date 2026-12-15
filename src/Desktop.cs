@@ -5,6 +5,9 @@ using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Speech.Synthesis;
 using System.Windows.Forms;
+using System.Threading;
+using System.Threading.Tasks;
+using Timer=System.Windows.Forms.Timer;
 
 namespace Sayline {
   public sealed class CommandBar:Form {
@@ -14,6 +17,7 @@ namespace Sayline {
     static readonly string VoiceFile=Path.Combine(Data,"VoxTandem","voice.txt");
     VoicePreferences voicePrefs=VoicePreferences.Load(VoiceFile);
     bool settingsOpen;
+    CancellationTokenSource calcWork;
     readonly LocalNotes notes=new LocalNotes(NoteFolder);
     TextBox command;
     Label state,hint;
@@ -108,18 +112,20 @@ namespace Sayline {
     protected override void WndProc(ref Message m){
       if(m.Msg==0x0312 && m.WParam.ToInt32()==HotkeyId){
         if(settingsOpen)return;
+        if(calcWork!=null){Stop();return;}
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         if(compact==null){Show();Activate();} else compact.PositionOnScreen();
         Voice();return;
       }
       base.WndProc(ref m);
     }
-    void FloatBar(){
+    void FloatBar(){ShowBar(true);}
+    void ShowBar(bool hideMain){
       if(compact!=null)return;
       var bar=new VoiceBar(Voice,Stop,OpenPanel);
       compact=bar;
       bar.FormClosed+=(s,e)=>{if(Object.ReferenceEquals(compact,bar))compact=null;if(!closing){Show();Activate();}};
-      bar.Show();SyncBar();Hide();
+      bar.Show();SyncBar();if(hideMain)Hide();
     }
     void OpenPanel(){
       if(compact!=null){var bar=compact;compact=null;bar.Close();}
@@ -132,8 +138,13 @@ namespace Sayline {
       string progress=run!=null && !run.Done && shown!=null?shown.Label:null;
       compact.Sync(state.Text,progress,listener!=null,lastAudio,stop!=null && stop.Enabled,run!=null && !run.Done);
     }
+    BrowserGame browserGame;
+    string boardFeedback;
     protected override void OnFormClosing(FormClosingEventArgs e){
+      if(browserGame!=null){browserGame.Dispose();browserGame=null;}
+
       closing=true;
+      if(calcWork!=null)calcWork.Cancel();
       if(compact!=null)compact.Close();
       if(hotkey){UnregisterHotKey(Handle,HotkeyId);hotkey=false;}
       Quiet();
@@ -172,6 +183,7 @@ namespace Sayline {
       try{BeginInvoke(callback);}catch(InvalidOperationException){}
     }
     void ConfigureVoice(){
+      if(calcWork!=null)return;
       Quiet();
       settingsOpen=true;
       try{
@@ -192,6 +204,7 @@ namespace Sayline {
     }
     void Voice(){
       if(settingsOpen)return;
+      if(calcWork!=null){Stop();return;}
       if(listener!=null || narrator!=null || settle.Enabled){Stop();return;}
       voiceVersion++;
       voiceFlow=true;
@@ -268,13 +281,15 @@ namespace Sayline {
       }
     }
     void Help(){
+      if(calcWork!=null)return;
       Quiet();
       if(run!=null)run.Stop();
       run=null;PaintPlan();
-      Reset("TRY A REQUEST","Open Calculator then Notepad  ·  Show me Sound settings  ·  Draft in Notepad: Thank you for the update  ·  Event Design Review on 2027-01-15");
+      Reset("TRY A REQUEST","Open Calculator then Notepad  ·  Show me Sound settings  ·  Draft in Notepad: Thank you for the update  ·  Event Design Review on 2027-01-15  ·  Calculate in Calculator: 12 + 7");
       command.Focus();
     }
     void Plan(){
+      if(calcWork!=null)return;
       savedDraft=null;eventFile=null;
       if(run!=null)run.Stop();
       try{
@@ -288,19 +303,26 @@ namespace Sayline {
       string detail="";
       if(shown.Kind==Kind.SaveNote || shown.Kind==Kind.SaveDraft)detail=shown.Detail;
       else if(shown.Kind==Kind.OpenDraft)detail="Open the text saved in the previous step. Nothing is sent.";
+      else if(shown.Kind==Kind.Calculate)detail=shown.Detail+Environment.NewLine+"Open or bring forward one verified Microsoft Calculator window; clear its current expression, press the visible keypad buttons, and verify its result. No other app is controlled. Keep Calculator in Standard mode and foreground. Esc in VoxTandem or the global shortcut cancels further steps.";
       else if(shown.Kind==Kind.SaveCalendar)detail=shown.Detail+Environment.NewLine+shown.Date.ToString("D")+Environment.NewLine+"Save an .ics file only. No event is added to a calendar and no invitations are sent.";
       preview.Text=shown.Label+(detail.Length==0?"":Environment.NewLine+Environment.NewLine+detail);
       go.Enabled=true;stop.Enabled=true;undo.Enabled=notes.CanUndo;
-      if(compact!=null&&(shown.Kind==Kind.SaveNote || shown.Kind==Kind.SaveDraft || shown.Kind==Kind.SaveCalendar))OpenPanel();
+      if(compact!=null&&(shown.Kind==Kind.SaveNote || shown.Kind==Kind.SaveDraft || shown.Kind==Kind.SaveCalendar || shown.Kind==Kind.Calculate))OpenPanel();
       SyncBar();
     }
     void Stop(){
+      if(calcWork!=null){
+        calcWork.Cancel();if(run!=null)run.Stop();PaintPlan();
+        state.Text="STOP REQUESTED";preview.Text="Stopping Calculator control. A button already pressed is not undone.";
+        SyncBar();return;
+      }
       bool wasListening=listener!=null || narrator!=null || settle.Enabled;Quiet();
       if(run!=null && !run.Done){run.Stop();PaintPlan();Reset("STOPPED",run.Completed>0?"Remaining steps cancelled. Completed steps were not undone.":"No pending actions ran.");}
       else if(wasListening)Reset("STOPPED","The microphone is off.");
       command.Focus();
     }
     void Undo(){
+      if(calcWork!=null)return;
       Quiet();
       if(run!=null && !run.Done)run.Stop();
       PaintPlan();
@@ -308,22 +330,93 @@ namespace Sayline {
       catch(Exception){Reset("NOTES","Couldn’t remove the note. Check the notes folder.");}
     }
     void Approve(){
-      if(run==null || shown==null)return;
+      if(run==null || shown==null || calcWork!=null)return;
+      if(shown.Kind==Kind.Calculate){RunCalculator();return;}
       bool continueVoice=voiceFlow;
       Quiet();
       voiceFlow=continueVoice;
       try{
         Step completed=run.Approve(shown,Perform);
-        if(run.Done){voiceFlow=false;PaintPlan();Reset("DONE  /  "+run.Completed+" OF "+run.Count,completed.Kind==Kind.SaveNote?"Saved to your local notes folder.":completed.Kind==Kind.OpenDraft?"Draft saved locally. Windows received the request to open it in Notepad.":completed.Kind==Kind.SaveCalendar?"Calendar export: "+Path.GetFileName(eventFile)+Environment.NewLine+"Use Open Notes folder to retrieve it. No invitations were sent.":"Windows received the launch request.");}
+        if(run.Done){voiceFlow=false;PaintPlan();Reset("DONE  /  "+run.Completed+" OF "+run.Count,(completed.Kind==Kind.MoveGame || completed.Kind==Kind.OpenGame)?boardFeedback:completed.Kind==Kind.SaveNote?"Saved to your local notes folder.":completed.Kind==Kind.OpenDraft?"Draft saved locally. Windows received the request to open it in Notepad.":completed.Kind==Kind.SaveCalendar?"Calendar export: "+Path.GetFileName(eventFile)+Environment.NewLine+"Use Open Notes folder to retrieve it. No invitations were sent.":"Windows received the launch request.");}
         else {ShowNext();if(voiceFlow)SpeakNext();}
       }catch(Exception err){
         Quiet();run.Stop();PaintPlan(); string message=err is System.ComponentModel.Win32Exception?"Windows couldn’t open that app or setting.":"Windows couldn’t complete that action.";
         Reset("STOPPED",message+" No remaining steps ran.");
       }
     }
+    async void RunCalculator(){
+      var intended=shown; var current=run; bool readResult=voiceFlow;
+      Quiet();
+      var stopScope=new CancellationTokenSource();
+      calcWork=stopScope; stopScope.CancelAfter(11000);
+      var token=stopScope.Token;
+      go.Enabled=false;stop.Enabled=true;undo.Enabled=false;planButton.Enabled=false;command.ReadOnly=true;
+      state.Text="WAITING FOR CALCULATOR";
+      ShowBar(false);
+      preview.Text="Approved: "+intended.Detail+Environment.NewLine+"If needed, switch to one Microsoft Calculator window in Standard mode. Keep it foreground.";
+      SyncBar();
+      // UI Automation is isolated from the WinForms UI thread. A stuck provider can
+      // delay completion; Stop cancels every later invocation, not an in-flight COM call.
+      var watchdog=new Timer{Interval=11300};
+      watchdog.Tick+=(sender,args)=>{
+        watchdog.Stop();
+        if(!Object.ReferenceEquals(calcWork,stopScope))return;
+        state.Text="CALCULATOR TIMED OUT";
+        preview.Text="Time is up. VoxTandem will invoke no additional controls after any in-flight request returns.";
+        SyncBar();
+      };
+      watchdog.Start();
+      try{
+        string result=await Task.Run(()=>{
+          using(var target=CalculatorSurface.Connect(token)){
+            target.Preflight(intended.Calculation,token);
+            return CalculatorWorkflow.Run(intended.Calculation,target,token,(done,total)=>OnUi(()=>{
+              if(!Object.ReferenceEquals(calcWork,stopScope)||token.IsCancellationRequested)return;
+              state.Text="CALCULATOR  /  "+done+" OF "+total;
+              preview.Text="Working on "+intended.Detail+" in Microsoft Calculator.";
+              SyncBar();
+            }));
+          }
+        });
+        token.ThrowIfCancellationRequested();
+        if(!Object.ReferenceEquals(run,current)||current.Stopped || closing)return;
+        current.Approve(intended,_=>{});
+        PaintPlan();Reset("VERIFIED IN CALCULATOR",intended.Detail+" = "+result+Environment.NewLine+"Read from the verified Microsoft Calculator window.");
+        if(readResult && !closing)SpeakResult("Calculator shows "+result+".");
+      }catch(OperationCanceledException){
+        if(!closing){current.Stop();PaintPlan();Reset("STOPPED","Calculator control ended. Already-pressed buttons may have changed Calculator; no result was verified.");}
+      }catch(InvalidOperationException e){
+        if(!closing){current.Stop();PaintPlan();Reset("NOT VERIFIED",e.Message);}
+      }catch(Exception){
+        if(!closing){current.Stop();PaintPlan();Reset("NOT VERIFIED","Windows Calculator controls or package verification were unavailable. No result was verified.");}
+      }finally{
+        watchdog.Dispose();stopScope.Dispose();calcWork=null;
+        if(!closing){command.ReadOnly=false;planButton.Enabled=true;SyncBar();}
+      }
+    }
+    void SpeakResult(string text){
+      try{
+        var outgoing=new SpeechSynthesizer();narrator=outgoing;VoiceSettings.ApplyVoice(outgoing,voicePrefs);
+        outgoing.SpeakCompleted+=(s,e)=>OnUi(()=>{
+          if(!Object.ReferenceEquals(narrator,outgoing))return;
+          narrator=null;outgoing.Dispose();talk.Text="Start listening";stop.Enabled=false;SyncBar();
+        });
+        talk.Text="Stop speaking";stop.Enabled=true;SyncBar();outgoing.SpeakAsync(text);
+      }catch(Exception){Quiet();}
+    }
     void Perform(Step step){
       string target;
       switch(step.Kind){
+        case Kind.OpenGame:
+          if(browserGame==null)browserGame=new BrowserGame();
+          browserGame.Open();
+          boardFeedback="Windows received the request to open VoxTandem 2048 in your browser.";
+          return;
+        case Kind.MoveGame:
+          if(browserGame==null)throw new InvalidOperationException("Open VoxTandem 2048 first.");
+          boardFeedback=browserGame.Move(step.Detail);
+          return;
+
         case Kind.Calculator:target="calculator:";break;
         case Kind.Notepad:target=Path.Combine(Environment.SystemDirectory,"notepad.exe");break;
         case Kind.Clock:target="ms-clock:";break;

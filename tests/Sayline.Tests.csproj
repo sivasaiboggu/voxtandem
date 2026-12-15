@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
-  <ItemGroup><Compile Include="../src/VoicePreferences.cs" Link="VoicePreferences.cs" /><Compile Include="../src/Planner.cs" Link="Planner.cs" /><Compile Include="../src/LocalNotes.cs" Link="LocalNotes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../src/CalculatorPlan.cs" Link="CalculatorPlan.cs" /><Compile Include="../src/VoicePreferences.cs" Link="VoicePreferences.cs" /><Compile Include="../src/Planner.cs" Link="Planner.cs" /><Compile Include="../src/LocalNotes.cs" Link="LocalNotes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../src/BrowserGame.cs" Link="BrowserGame.cs" /></ItemGroup>
 </Project>
